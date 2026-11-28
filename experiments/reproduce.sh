@@ -43,17 +43,16 @@ SECTIONS=("$@")
 BUDGET=(catenoid 1200 enneper 1200 cone 1200 rockerarm 600 bunny 600 jeb 1200)
 budget() { for ((i = 0; i < ${#BUDGET[@]}; i += 2)); do [ ${BUDGET[i]} = $1 ] && echo ${BUDGET[i+1]}; done; }
 
-## main: Figures 1-8 and the statistics over seeds. Minimal and developable surfaces and INS: 5 seeds.
-## JEB: the figure runs start from the pretrained model of the paper (notebooks/results/model-Adam-pretrain.pt), the
-## seed runs pretrain their own (pretrained="own"); Figure 7 clips the strain at 1000.
+## main: Figures 1-8 and the statistics over seeds. Minimal and developable surfaces and INS: 5 seeds. JEB: 3 seeds;
+## Figure 8 clips the strain at 1000 (seed 0, from the same pretrained model as the unclipped seed 0).
 if want main; then
   for s in 0 1 2 3 4; do for t in catenoid enneper cone rockerarm bunny; do for o in gn adam lbfgs; do
     go $t $o $s $(budget $t) main
   done; done; done
   for o in gn adam lbfgs; do
-    go jeb $o 0 1200 main
+    for s in 0 1 2; do go jeb $o $s 1200 main; done
+    cp -n $R/jeb/pretrained/seed0.pt $R/jeb/pretrained/seed0_strain_clip1000.pt 2>/dev/null
     go jeb $o 0 1200 main --task-args strain_clip=1000
-    for s in 0 1 2; do go jeb $o $s 1200 main --task-args 'pretrained="own"'; done
   done
 fi
 
@@ -68,10 +67,10 @@ fi
 if want baselines; then
   for s in 0 1 2; do
     for t in catenoid enneper cone rockerarm bunny; do for o in lm adam_lbfgs; do go $t $o $s $(budget $t) main; done; done
-    for o in lm adam_lbfgs; do go jeb $o $s 1200 main --task-args 'pretrained="own"'; done
+    for o in lm adam_lbfgs; do go jeb $o $s 1200 main; done
   done
   for t in catenoid enneper cone rockerarm bunny; do go $t adam_gn 0 $(budget $t) main; done
-  go jeb adam_gn 0 1200 main --task-args 'pretrained="own"'
+  go jeb adam_gn 0 1200 main
 fi
 
 ## initialization: other starting shapes (catenoid: cylinders of other radii; Enneper: shifted and tilted planes), 300 s, 3 seeds
@@ -92,12 +91,14 @@ if want goldschmidt; then
   done; done; done
 fi
 
-## noise_sparse: noisy points and normals, and a fraction of the points (error on the held-out rest), 600 s
+## noise_sparse: noisy points and normals, and a fraction of the points (error on the held-out rest), 5 seeds, 600 s
 if want noise_sparse; then
-  for t in rockerarm bunny; do for o in gn adam lbfgs; do
-    for n in 0.0025 0.005 0.01; do go $t $o 0 600 noise --task-args noise=$n; done
-    for f in 0.05 0.2 0.3; do go $t $o 0 600 sparse --task-args subsample_fraction=$f; done
-  done; done
+  for s in 0 1 2 3 4; do for t in rockerarm bunny; do for o in gn adam lbfgs; do
+    for n in 0.0025 0.005 0.01; do go $t $o $s 600 noise --task-args noise=$n; done
+  done; done; done
+  for s in 0 1 2 3 4; do for t in rockerarm bunny; do for o in gn adam lbfgs; do
+    for f in 0.05 0.2; do go $t $o $s 600 sparse --task-args subsample_fraction=$f; done
+  done; done; done
 fi
 
 ## capacity: Adam with larger networks and with warm restarts, in the time of GN on the paper's network, 600 s
@@ -110,9 +111,9 @@ if want capacity; then
   done
 fi
 
-## adam_long: Adam at 3600 s (three times the main budget, six for the INS), evaluations every 10 s
+## adam_long: Adam on the INS at 3600 s (six times the main budget), evaluations every 10 s
 if want adam_long; then
-  for t in catenoid enneper cone rockerarm bunny jeb; do go $t adam 0 3600 adam_3600 --eval-every 10; done
+  for t in rockerarm bunny; do go $t adam 0 3600 adam_3600 --eval-every 10; done
 fi
 
 ## slices: the catenoid, Enneper and the cone over the first 300 s with the model stored at fixed times (Section 4.1);
@@ -149,6 +150,24 @@ if want figures; then
     --runs gn_init_radius0.5${C}0 gn_init_radius0.5${C}1 gn_init_radius1.0${C}0 gn_init_radius1.543${C}0 gn_init_radius1.8${C}0
   py -m experiments.figures --task enneper --exp init_sweep --name init_sweep --starts --paper \
     --runs gn_seed0 gn_offset0.25_seed0 gn_offset0.5_seed0 gn_tilt15.0_seed0
+  py -m experiments.figures --task catenoid --exp goldschmidt --name goldschmidt --starts --paper \
+    --labels '$h/R = 0.4$' '$h/R = 0.55$' '$h/R = 0.648$' '$h/R = 0.7$' '$h/R = 0.9$' \
+    --runs gn_h_over_R0.4_initcylinder_seed0 gn_h_over_R0.55_initcylinder_seed0 gn_h_over_R0.648_initcylinder_seed0 \
+    gn_h_over_R0.7_initcylinder_seed0 gn_h_over_R0.9_initcylinder_seed0
+  ## Noisy data: per optimizer and noise level the seed with the median Chamfer distance (of seeds 0-4)
+  for t in rockerarm bunny; do
+    rows=()
+    for n in 0.0025 0.005 0.01; do
+      rows+=($(python -c "
+import json, numpy as np
+for o in ['adam', 'lbfgs', 'gn']:
+    cd = [json.load(open(f'$R/$t/noise/{o}_noise${n}_seed{s}/evals.json'))['best']['cd'] for s in range(5)]
+    print(f'{o}_noise${n}_seed{int(np.argsort(cd)[2])}')" | tr -d '\r') '|')
+    done
+    py -m experiments.figures --task $t --exp noise --name noise --runs "${rows[@]:0:${#rows[@]}-1}"
+  done
+  py -m experiments.figures --combine rockerarm/noise/noise bunny/noise/noise --name ins_noise \
+    --titles "Rocker arm" Bunny --labels Adam LBFGS GN --row-labels '$\sigma = 0.25\%$' '$\sigma = 0.5\%$' '$\sigma = 1\%$'
   py -m experiments.seeds
   py -m experiments.scaling --plot-only --paper
 fi

@@ -14,7 +14,10 @@ and the interactive scenes to experiments/results/<task>/<exp>/k3d/:
 With --runs, only the given runs are rendered side by side in the same style, to k3d/<name>.html and k3d/<name>.png
 (e.g. to compare seeds or inspect failures); --paper writes the PNG to paper_figures/<task>_<name>.png instead.
 --starts adds a row above with each run's starting shape (its pretrained model, plain gray); --labels writes a label
-below each column.
+below each column. A "|" in --runs starts a new row, and --row-labels writes a label left of each row.
+--runs also writes the unlabelled grid (k3d/<name>_grid.png/.json); --combine places such grids side by side with
+--titles, --labels and --row-labels, e.g.
+    python -m experiments.figures --combine rockerarm/noise/noise bunny/noise/noise --name ins_noise --titles ...
 --loss-terms adds weighted loss terms to the loss plot (dashed), e.g. --loss-terms strain for the JEB.
 The PNG of the k3d scene is rendered with headless Chrome via selenium.
 """
@@ -98,11 +101,12 @@ def surface_mesh(task, run_dir, N=256, attribute=True):
     return display_orientation(task, verts.astype(np.float32)), faces.astype(np.uint32), k
 
 
-def k3d_scene(task, meshes):
+def k3d_scene(task, meshes, boundary_tasks=None, aspect=None):
     """
     Meshes side by side, viewed from slightly above with z up (as in the paper).
     The camera looks along +y rotated by task.heatmap["azimuth"] about z; the meshes are shifted along the screen's horizontal.
-    The scene fits a window with aspect ratio len(meshes):1.
+    The scene fits a window with aspect ratio (width:height) aspect, default len(meshes):1, both horizontally and
+    vertically. The boundary points of each mesh are those of boundary_tasks[i] (default: task).
     """
     hm = task.heatmap
     a, e = np.deg2rad(hm["azimuth"]), np.deg2rad(hm["elevation"])
@@ -112,22 +116,25 @@ def k3d_scene(task, meshes):
     center = (verts_all.min(0) + verts_all.max(0)) / 2
     width = float(np.ptp(verts_all @ right))  ## extent of one mesh along the screen's horizontal
     offsets = (np.arange(len(meshes)) - (len(meshes) - 1) / 2) * width * (1 + hm["gap"])
-    aspect = len(meshes)
+    aspect = aspect or len(meshes)
 
     fig = k3d.plot(height=800, grid_visible=False, axes_helper=0, menu_visibility=False,
                    background_color=0xffffff, camera_auto_fit=False, camera_fov=1.0)
-    for (verts, faces, k), dx in zip(meshes, offsets):
+    for (verts, faces, k), dx, bt in zip(meshes, offsets, boundary_tasks or [task] * len(meshes)):
         shift = (dx * right).astype(np.float32)
         if k is None:
             fig += k3d.mesh(verts + shift, faces, color=0xbbbbbb, side='double', flat_shading=False)
         else:
             fig += k3d.mesh(verts + shift, faces, attribute=k, color_range=list(hm["color_range"]),
                             color_map=k3d.basic_color_maps.Jet, side='double', flat_shading=False)
-        if hasattr(task, "pts_boundary"):
-            pts = display_orientation(task, task.pts_boundary.cpu().numpy().astype(np.float32))
+        if hasattr(bt, "pts_boundary"):
+            pts = display_orientation(task, bt.pts_boundary.cpu().numpy().astype(np.float32))
             fig += k3d.points(pts + shift, color=0x00ff00, point_size=0.02 * width)
-    ## Fit the scene horizontally: half width / tan(half horizontal fov)
-    distance = 0.55 * (offsets[-1] - offsets[0] + width) / (aspect * np.tan(np.deg2rad(0.5)))
+    ## Fit the scene horizontally (half width / tan(half horizontal fov)) and vertically (camera_fov is vertical)
+    up = np.cross(right, view)
+    height = float(np.ptp(verts_all @ up))
+    distance = 0.55 * max((offsets[-1] - offsets[0] + width) / aspect, height) / np.tan(np.deg2rad(0.5))
+    center = center - (center @ up - (verts_all @ up).min() - height / 2) * up  ## center vertically on the meshes
     fig.camera = [float(c) for c in [*(center + distance * view), *center, 0, 0, 1]]
     return fig
 
@@ -153,16 +160,21 @@ def k3d_screenshot(html_path, width, height, scale=2):
     return img.crop(ImageOps.invert(img).getbbox())
 
 
-def heatmap_figure(img, color_range, paths, width=7.0, ticks=None, labels=None):
+def heatmap_figure(img, color_range, paths, width=7.0, ticks=None, labels=None, row_labels=None):
     """
     The rendered scene, with a colorbar on the left if color_range is given (Figure 1a), and optionally a label below
-    each of the side-by-side surfaces (labels: one string per column, "" for none).
+    each of the side-by-side surfaces (labels: one string per column, "" for none) and, without a colorbar, a label
+    left of each row (row_labels: list of (label, vertical center of the row in image pixels)).
     """
     margin = 0.08 if labels else 0.0  ## fraction of the figure height below the image for the labels
-    with plt.rc_context({"font.family": "serif", "font.serif": ["cmr10"], "axes.formatter.use_mathtext": True}):
+    left = 0.12 if row_labels else 0.0  ## fraction of the figure width left of the image for the row labels
+    with plt.rc_context({"font.family": "serif", "font.serif": ["cmr10"], "axes.formatter.use_mathtext": True,
+                         "mathtext.fontset": "cm"}):
         if color_range is None:
-            fig = plt.figure(figsize=(width, width * img.height / img.width / (1 - margin)))
-            ax_img = fig.add_axes([0, margin, 1, 1 - margin])
+            fig = plt.figure(figsize=(width, (1 - left) * width * img.height / img.width / (1 - margin)))
+            ax_img = fig.add_axes([left, margin, 1 - left, 1 - margin])
+            for label, y in row_labels or []:
+                ax_img.text(-0.02 * img.width, y, label, ha="right", va="center", fontsize=10)
         else:
             fig = plt.figure(figsize=(width, 0.9 * width * img.height / img.width / (1 - margin)))
             ax_img = fig.add_axes([0.13, margin, 0.87, 1.0 - margin])
@@ -178,13 +190,51 @@ def heatmap_figure(img, color_range, paths, width=7.0, ticks=None, labels=None):
         plt.close(fig)
 
 
+def panel_figure(grids, path, width=7.0, titles=None, labels=None, row_labels=None, fontsize=12):
+    """
+    Several --runs grids (k3d/<name>_grid.png with their layout in <name>_grid.json) side by side, with a title above
+    each grid, a label below each column of every grid and a label left of each row (all in fontsize points).
+    """
+    imgs = [Image.open(g + ".png").convert("RGB") for g in grids]
+    layouts = [json.load(open(g + ".json")) for g in grids]
+    gap = imgs[0].width // 15
+    img = Image.new("RGB", (sum(i.width for i in imgs) + gap * (len(imgs) - 1), max(i.height for i in imgs)), "white")
+    x, col_x, title_x = 0, [], []
+    for grid_img, layout in zip(imgs, layouts):
+        img.paste(grid_img, (x, 0))
+        col_x += [x + c for c in layout["col_centers"]]
+        title_x.append(x + grid_img.width / 2)
+        x += grid_img.width + gap
+    pt = fontsize / 72  ## inches
+    top, bottom, left = (2.2 * pt if titles else 0), (2.2 * pt if labels else 0), (5 * pt if row_labels else 0)
+    img_h = (width - left) * img.height / img.width
+    with plt.rc_context({"font.family": "serif", "font.serif": ["cmr10"], "mathtext.fontset": "cm"}):
+        fig = plt.figure(figsize=(width, img_h + top + bottom))
+        h = img_h + top + bottom
+        ax = fig.add_axes([left / width, bottom / h, 1 - left / width, img_h / h])
+        ax.imshow(img)
+        ax.axis("off")
+        for t, xc in zip(titles or [], title_x):
+            ax.text(xc, -0.01 * img.height, t, ha="center", va="bottom", fontsize=fontsize)
+        for i, xc in enumerate(col_x if labels else []):
+            ax.text(xc, 1.01 * img.height, labels[i % len(labels)], ha="center", va="top", fontsize=fontsize)
+        for label, yc in zip(row_labels or [], layouts[0]["row_centers"]):
+            ax.text(-0.01 * img.width, yc, label, ha="right", va="center", fontsize=fontsize)
+        fig.savefig(path, dpi=300)
+        plt.close(fig)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--task", required=True, choices=TASKS)
+    parser.add_argument("--task", choices=TASKS, help="required except with --combine")
+    parser.add_argument("--combine", nargs="*", help="place --runs grids side by side, given as <task>/<exp>/<name> "
+                        "(e.g. bunny/noise/noise); writes paper_figures/<name>.png with --name")
+    parser.add_argument("--titles", nargs="*", help="--combine: a title above each grid")
     parser.add_argument("--exp", default="main")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--suffix", default="", help="run name suffix after the optimizer, e.g. _strain_clip1000")
-    parser.add_argument("--runs", nargs="*", help="only render these runs side by side, e.g. gn_seed0 gn_seed4")
+    parser.add_argument("--runs", nargs="*", help='only render these runs side by side, e.g. gn_seed0 gn_seed4; "|" starts a new row')
+    parser.add_argument("--row-labels", nargs="*", help="--runs: a label left of each row (not with --starts)")
     parser.add_argument("--name", default="runs", help="figure name for --runs")
     parser.add_argument("--paper", action="store_true", help="--runs: write the PNG to paper_figures/")
     parser.add_argument("--device", default="cuda", help="cpu works too, but the renders take much longer")
@@ -193,6 +243,14 @@ if __name__ == "__main__":
     parser.add_argument("--loss-terms", nargs="*", default=[], help="weighted loss terms to add to the loss plot, e.g. strain")
     args = parser.parse_args()
 
+    if args.combine:
+        grids = []
+        for g in args.combine:
+            t, e, n = g.split("/")
+            grids.append(os.path.join(RESULTS_DIR, t, e, "k3d", f"{n}_grid"))
+        panel_figure(grids, os.path.join(PAPER_FIGURES_DIR, f"{args.name}.png"), titles=args.titles,
+                     labels=args.labels, row_labels=args.row_labels)
+        raise SystemExit
     torch.set_default_device(args.device)
     task = TASKS[args.task]()
     exp_dir = os.path.join(RESULTS_DIR, args.task, args.exp)
@@ -200,24 +258,51 @@ if __name__ == "__main__":
     os.makedirs(k3d_dir, exist_ok=True)
     os.makedirs(PAPER_FIGURES_DIR, exist_ok=True)
     if args.runs:
-        ## Chosen runs side by side (e.g. different solutions or failure modes), in the style of the heatmap figure
-        meshes = [surface_mesh(task, os.path.join(exp_dir, run)) for run in args.runs]
+        ## Chosen runs side by side (e.g. different solutions or failure modes), in the style of the heatmap figure.
+        ## Each run is meshed with its own task settings (e.g. ring separation, bounding box) from its config.json.
+        rows = [[]]
+        for run in args.runs:
+            rows.append([]) if run == "|" else rows[-1].append(run)
+
+        def render_row(row, html_path, starts=False):
+            run_tasks = []
+            for run in row:
+                with open(os.path.join(exp_dir, run, "config.json")) as f:
+                    run_tasks.append(TASKS[args.task](**json.load(f)["task_args"]))
+            if starts:
+                meshes = [surface_mesh(t, pretrained_path(args.task, os.path.join(exp_dir, run)), attribute=False)
+                          for t, run in zip(run_tasks, row)]
+            else:
+                meshes = [surface_mesh(t, os.path.join(exp_dir, run)) for t, run in zip(run_tasks, row)]
+            with open(html_path, "w") as f:
+                f.write(k3d_scene(task, meshes, run_tasks, aspect=0.8 * len(meshes)).get_snapshot())
+            return k3d_screenshot(html_path, 800 * len(meshes), 1000)
+
         html_path = os.path.join(k3d_dir, f"{args.name}.html")
-        with open(html_path, "w") as f:
-            f.write(k3d_scene(task, meshes).get_snapshot())
         png_path = os.path.join(PAPER_FIGURES_DIR, f"{args.task}_{args.name}.png") if args.paper else html_path[:-5] + ".png"
-        img = k3d_screenshot(html_path, 800 * len(meshes), 800)
+        imgs = [render_row(row, html_path if i == 0 else html_path[:-5] + f"_row{i}.html") for i, row in enumerate(rows)]
         if args.starts:
-            starts = [surface_mesh(task, pretrained_path(args.task, os.path.join(exp_dir, run)), attribute=False) for run in args.runs]
-            with open(html_path[:-5] + "_starts.html", "w") as f:
-                f.write(k3d_scene(task, starts).get_snapshot())
-            top = k3d_screenshot(html_path[:-5] + "_starts.html", 800 * len(starts), 800)
-            stacked = Image.new("RGB", (max(top.width, img.width), top.height + img.height + img.height // 10), "white")
-            stacked.paste(top, ((stacked.width - top.width) // 2, 0))
-            stacked.paste(img, ((stacked.width - img.width) // 2, stacked.height - img.height))
-            img = stacked
-        heatmap_figure(img, task.heatmap.get("color_range"), [png_path], ticks=task.heatmap.get("ticks"), labels=args.labels)
-        print(f"{args.name} order (left to right):", ", ".join(args.runs))
+            imgs = [render_row(rows[0], html_path[:-5] + "_starts.html", starts=True)] + imgs
+        ## Stack the rows, centered, with a gap of a tenth of a row
+        gap = imgs[-1].height // 10
+        img = Image.new("RGB", (max(i.width for i in imgs), sum(i.height for i in imgs) + gap * (len(imgs) - 1)), "white")
+        y, centers = 0, []
+        for row_img in imgs:
+            img.paste(row_img, ((img.width - row_img.width) // 2, y))
+            centers.append(y + row_img.height / 2)
+            y += row_img.height + gap
+        ## The grid without labels and its layout, for --combine
+        last = imgs[-1]
+        n_cols = len(rows[-1])
+        col_centers = [(img.width - last.width) / 2 + (i + 0.5) * last.width / n_cols for i in range(n_cols)]
+        img.save(html_path[:-5] + "_grid.png")
+        with open(html_path[:-5] + "_grid.json", "w") as f:
+            json.dump({"row_centers": centers, "col_centers": col_centers}, f)
+        row_labels = list(zip(args.row_labels, centers)) if args.row_labels else None
+        heatmap_figure(img, task.heatmap.get("color_range"), [png_path], ticks=task.heatmap.get("ticks"),
+                       labels=args.labels, row_labels=row_labels)
+        for row in rows:
+            print(f"{args.name} order (left to right):", ", ".join(row))
         raise SystemExit
     runs = load_runs(exp_dir, [opt + args.suffix for opt in task.figure_opts], args.seed)
     runs = {name.removesuffix(args.suffix): run for name, run in runs.items()}

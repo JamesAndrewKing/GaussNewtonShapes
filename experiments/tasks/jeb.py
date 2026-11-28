@@ -1,8 +1,8 @@
 """
 Jet engine bracket GINN (notebooks/jeb.ipynb, Section 4.4): interface, interface normals, design region, eikonal,
-surface strain and connectedness (persistent homology). Settings of the runs behind Figures 6 and 7 (commit 54cd767):
-strain weight 1e-5, without (Figure 6) or with (Figure 7, strain_clip=1000) clipping, iso level 0.1, 4096 surface points,
-starting from the pretrained model stored with those runs.
+surface strain and connectedness (persistent homology). Paper settings: strain weight 1e-5, without (Figure 7) or with
+(Figure 8, strain_clip=1000) clipping of the strain residual, iso level 0.1, 4096 surface points, starting from a model
+pretrained per seed on the signed distance of the design region.
 """
 
 import numpy as np
@@ -48,10 +48,10 @@ class JEB:
     table_keys = ["loss", "interface_rms", "normal_consistency", "design_region_violation", "design_region_max_depth",
                   "n_components", "strain_mean", "strain_median", "strain_p95", "eikonal_rms"]
     z = 0.05  ## latent code of the conditional WIRE
-    heatmap = dict(color_range=(-0.6, 2.3), ticks=[-0.5, 0, 0.5, 1, 1.5, 2], elevation=50, azimuth=45, gap=0.05)  ## Figures 6a, 7a
+    heatmap = dict(color_range=(-0.6, 2.3), ticks=[-0.5, 0, 0.5, 1, 1.5, 2], elevation=50, azimuth=45, gap=0.05)  ## Figures 7a, 8a
 
-    def __init__(self, strain_weight=1e-5, strain_clip=None, normal="unnormalized", pretrained="paper"):
-        self.strain_weight, self.strain_clip, self.normal, self.pretrained = strain_weight, strain_clip, normal, pretrained
+    def __init__(self, strain_weight=1e-5, strain_clip=None, normal="unnormalized"):
+        self.strain_weight, self.strain_clip, self.normal = strain_weight, strain_clip, normal
         load = lambda name: torch.from_numpy(np.load(DATA_DIR + name)).to(device=torch.get_default_device(), dtype=torch.float64)
         self.bounds = load('bounds.npy')
         self.mesh_bbox = (tuple(self.bounds[:, 0].tolist()), tuple(self.bounds[:, 1].tolist()))
@@ -85,10 +85,7 @@ class JEB:
         return model
 
     def pretrain(self, model, n_iters=3000, batch=8 * 4096):
-        """Pretrain on the SDF of the design region (Adam, lr 1e-3), or load the model pretrained for the paper runs."""
-        if self.pretrained == "paper":
-            model.load_state_dict(torch.load(NOTEBOOKS_DIR + "results/model-Adam-pretrain.pt"))
-            return
+        """Pretrain on the signed distance of the design region (Adam, lr 1e-3, batches of `batch` points)."""
         pts_sdf = torch.vstack([self.pts_inside_all, self.pts_outside_all, self.pts_out_far_all, self.pts_on_env])
         sdf = self.envelope_sdf(pts_sdf)
         res_terms_pre = {"sdf": ResidualTerm(ResidualLibrary(model)._data, 1, pts_sdf, vals=sdf)}
@@ -133,7 +130,7 @@ class JEB:
         }
 
     def reported_loss(self, unweighted_losses, res_terms):
-        """The weighted total loss, as plotted in Figures 6 and 7."""
+        """The weighted total loss, as plotted in Figures 7 and 8."""
         return sum(res_terms[k].weight * l.item() for k, l in unweighted_losses.items())
 
     def surface_pts(self, model):
@@ -168,7 +165,7 @@ class JEB:
         res_terms["connectedness"].points = x_in.to(dtype=torch.float64)
 
     def surface_attribute(self, model, verts):
-        """log10 of the strain residual sqrt(k1^2 + k2^2) on mesh vertices, as plotted in Figures 6a and 7a."""
+        """log10 of the strain residual sqrt(k1^2 + k2^2) on mesh vertices, as plotted in Figures 7a and 8a."""
         res_lib = ResidualLibrary(model)
         k = vmap(res_lib._strain, in_dims=(None, 0))(model.params, torch.tensor(verts, dtype=torch.float64)).squeeze()
         return k.log10().detach().cpu().numpy().astype(np.float32)

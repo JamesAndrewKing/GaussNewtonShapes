@@ -66,7 +66,9 @@ class ImplicitShapeTask:
         self.box_min, self.box_max = pts.min(0).values - 0.2, pts.max(0).values + 0.2
         self.mesh_bbox = (tuple((pts.min(0).values - 0.05).tolist()), tuple((pts.max(0).values + 0.05).tolist()))
         ## Fixed evaluation samples
-        self.pts_surface_true = torch.tensor(trimesh.sample.sample_surface(mesh, 20_000, seed=0)[0], dtype=torch.float64)
+        pts_true, face = trimesh.sample.sample_surface(mesh, 20_000, seed=0)[:2]
+        self.pts_surface_true = torch.tensor(pts_true, dtype=torch.float64)
+        self.normals_surface_true = torch.tensor(mesh.face_normals[face], dtype=torch.float64)
         self.pts_eval_eikonal = self.uniform_in_box(20_000, torch.Generator(device=pts.device).manual_seed(1))
 
     def uniform_in_box(self, n, generator=None):
@@ -114,11 +116,14 @@ class ImplicitShapeTask:
             return {k: np.nan for k in self.table_keys if k != "loss"}
         _, on_main, n_components, removed_area = largest_component(verts, faces)
         on_main = torch.tensor(on_main(pts_model.cpu().numpy()), device=pts_model.device)
-        ## Model -> truth (exact closest points on the mesh) and normal consistency: on the largest component without the
-        ## samples over holes of the scan, and on all samples (_all)
-        d_m2t, cos, over_hole = self.model_to_true(model, res_lib, pts_model[on_main])
-        d_m2t, cos = d_m2t[~over_hole], cos[~over_hole]
-        d_m2t_all, cos_all, _ = self.model_to_true(model, res_lib, pts_model)
+        ## Model -> truth (exact closest points on the mesh): on the largest component without the samples over holes of the
+        ## scan, and on all samples (_all)
+        d_m2t, over_hole = self.model_to_true(pts_model[on_main])
+        d_m2t = d_m2t[~over_hole]
+        d_m2t_all, _ = self.model_to_true(pts_model)
+        ## Normal consistency: cosine between the model's and the mesh's normals at the mesh samples
+        g_true = res_lib._grad_x_f_batch(model.params, self.pts_surface_true).squeeze(1)
+        cos = (g_true / g_true.norm(dim=1, keepdim=True) * self.normals_surface_true).sum(1)
         ## Training points (point-to-surface error) to the model surface
         d_pts = self.distance_to_model(model, res_lib, self.pts)
         g_eik = res_lib._grad_x_f_batch(model.params, self.pts_eval_eikonal).squeeze(1)
@@ -130,8 +135,7 @@ class ImplicitShapeTask:
             "removed_area_fraction": removed_area,
             "over_hole_fraction": over_hole.double().mean().item() if len(over_hole) else np.nan,
             "t2m_converged": ok_true.double().mean().item(),
-            "normal_consistency": cos.mean().item() if len(cos) else np.nan,
-            "normal_consistency_all": cos_all.mean().item() if len(cos_all) else np.nan,
+            "normal_consistency": cos.mean().item(),
             "interface_rms": rms(d_pts),
             "interface_max": maximum(d_pts),
             "eikonal_rms": rms(g_eik.norm(dim=1) - 1),
@@ -140,24 +144,21 @@ class ImplicitShapeTask:
             metrics["held_out_rms"] = rms(self.distance_to_model(model, res_lib, self.pts_held_out))
         return metrics
 
-    def model_to_true(self, model, res_lib, pts, rim_tol=1e-7):
+    def model_to_true(self, pts, rim_tol=1e-7):
         """
-        Exact distance of model surface samples to the mesh, the cosine between model and mesh normals there, and whether
-        the closest point lies on an open boundary edge of the mesh, i.e. the sample is over a hole of the scan.
+        Exact distance of model surface samples to the mesh, and whether the closest point lies on an open boundary edge of
+        the mesh, i.e. the sample is over a hole of the scan.
         """
-        empty = torch.zeros(0, dtype=torch.float64)
         if len(pts) == 0:
-            return empty, empty, empty.bool()
-        closest, d, face = trimesh.proximity.closest_point(self.mesh, pts.cpu().numpy())
-        g = res_lib._grad_x_f_batch(model.params, pts).squeeze(1)
-        n_true = torch.tensor(self.mesh.face_normals[face], dtype=torch.float64)
+            return torch.zeros(0, dtype=torch.float64), torch.zeros(0, dtype=torch.bool)
+        closest, d, _ = trimesh.proximity.closest_point(self.mesh, pts.cpu().numpy())
         over_hole = np.zeros(len(pts), dtype=bool)
         if len(self.rim_a):
             ab = self.rim_b - self.rim_a
             t = np.clip(((closest[:, None] - self.rim_a[None]) * ab[None]).sum(-1) / (ab * ab).sum(-1)[None], 0, 1)
             over_hole = np.linalg.norm(closest[:, None] - (self.rim_a[None] + t[..., None] * ab[None]), axis=-1).min(1) < rim_tol
         to_torch = lambda a, dtype: torch.tensor(a, dtype=dtype, device=pts.device)
-        return to_torch(d, torch.float64), (g / g.norm(dim=1, keepdim=True) * n_true).sum(1), to_torch(over_hole, torch.bool)
+        return to_torch(d, torch.float64), to_torch(over_hole, torch.bool)
 
     @staticmethod
     def distance_to_model(model, res_lib, x):

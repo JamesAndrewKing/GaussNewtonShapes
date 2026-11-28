@@ -27,17 +27,15 @@ from experiments.figures import PAPER_FIGURES_DIR
 FAIL_CD = 1e-2
 TITLES = {"rockerarm": "Rocker arm", "jeb": "JEB (loss)"}
 SEEDS = {"jeb": [0, 1, 2]}           ## default: 0-4
-RUN_SUFFIX = {"jeb": "_pretrainedown"}  ## the JEB seeds are pretrained per seed
 TABLE_KEYS = {"jeb": ["loss", "interface_rms", "design_region_violation", "n_components"]}  ## default: loss, cd
 
 
 def load_seeds(task_name):
     """{opt: [(log, evals), ...]} over the seeds of the task, for the optimizers that have runs."""
     exp_dir = os.path.join(RESULTS_DIR, task_name, "main")
-    suffix = RUN_SUFFIX.get(task_name, "")
     runs = {}
     for opt in LABELS:
-        seed_runs = [load_runs(exp_dir, [opt + suffix], s).get(opt + suffix) for s in SEEDS.get(task_name, range(5))]
+        seed_runs = [load_runs(exp_dir, [opt], s).get(opt) for s in SEEDS.get(task_name, range(5))]
         if any(seed_runs):
             runs[opt] = [r for r in seed_runs if r is not None]
     return runs

@@ -142,10 +142,8 @@ class JEB:
         return distance_filter(pts, subsample(self.pts_interface_all, 8192), 0.04)
 
     @torch.no_grad()
-    def update(self, res_terms, model, t, resample=True):
+    def update(self, res_terms, model, t):
         """Called before every optimizer step: new samples for all terms, as in the notebook."""
-        if not resample:
-            return
         idxs = subsample_idxs(self.pts_interface_all, 4096)
         res_terms["interface"].points = self.pts_interface_all[idxs]
         res_terms["normal"].points, res_terms["normal"].vals = self.pts_interface_all[idxs], self.interface_normals_all[idxs]

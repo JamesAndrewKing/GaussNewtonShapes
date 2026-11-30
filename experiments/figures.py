@@ -5,9 +5,9 @@ Paper figures from finished runs (no training), e.g.
     python -m experiments.figures --task catenoid --runs gn_seed0 gn_seed4 --name seeds
 
 Writes the paper figures to paper_figures/ (prefix <task>, or <task>_<exp> for exp != main, plus --suffix):
-    <prefix>_loss.png, <prefix>_chamfer.png               training curves
     <prefix>_heatmap.png                                  curvature of the best surfaces side by side, with colorbar
                                                           (<prefix>_surfaces: plain surfaces, for tasks without a curvature)
+    <prefix>_loss.png                                     with --loss-terms: loss and weighted loss terms over time
 and the interactive scenes to experiments/results/<task>/<exp>/k3d/:
     heatmap.html / surfaces.html                          the scene of the figure above
     heatmap_<opt>.html / surfaces_<opt>.html              one optimizer per file (e.g. for the README)
@@ -18,7 +18,7 @@ below each column. A "|" in --runs starts a new row, and --row-labels writes a l
 --runs also writes the unlabelled grid (k3d/<name>_grid.png/.json); --combine places such grids side by side with
 --titles, --labels and --row-labels, e.g.
     python -m experiments.figures --combine rockerarm/noise/noise bunny/noise/noise --name ins_noise --titles ...
---loss-terms adds weighted loss terms to the loss plot (dashed), e.g. --loss-terms strain for the JEB.
+--loss-terms plots the loss with the given weighted loss terms (dashed), e.g. --loss-terms strain for the JEB.
 The PNG of the k3d scene is rendered with headless Chrome via selenium.
 """
 
@@ -240,7 +240,7 @@ if __name__ == "__main__":
     parser.add_argument("--device", default="cuda", help="cpu works too, but the renders take much longer")
     parser.add_argument("--starts", action="store_true", help="--runs: add a row with the starting shapes")
     parser.add_argument("--labels", nargs="*", help='--runs: a label below each column, e.g. "seed 0" "seed 1" "" ""')
-    parser.add_argument("--loss-terms", nargs="*", default=[], help="weighted loss terms to add to the loss plot, e.g. strain")
+    parser.add_argument("--loss-terms", nargs="*", default=[], help="plot the loss with these weighted loss terms, e.g. strain")
     args = parser.parse_args()
 
     if args.combine:
@@ -309,10 +309,9 @@ if __name__ == "__main__":
     prefix = (args.task if args.exp == "main" else f"{args.task}_{args.exp.replace('/', '_')}") + args.suffix
     out = lambda name: [os.path.join(PAPER_FIGURES_DIR, f"{prefix}_{name}.png")]
 
-    ## Training curves
-    plot_over_time(runs, "loss", "Loss", out("loss"), terms={k: getattr(task, f"{k}_weight", 1.0) for k in args.loss_terms})
-    if all("cd" in evals["best"] for _, evals in runs.values()):
-        plot_over_time(runs, "cd", "Chamfer distance", out("chamfer"))
+    ## Training curves of seed 0 with weighted loss terms (the curves over seeds are made by experiments.seeds)
+    if args.loss_terms:
+        plot_over_time(runs, "loss", "Loss", out("loss"), terms={k: getattr(task, f"{k}_weight", 1.0) for k in args.loss_terms})
 
     ## Best surfaces side by side: curvature heatmaps, or plain surfaces
     name = "heatmap" if "color_range" in task.heatmap else "surfaces"

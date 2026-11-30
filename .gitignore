@@ -12,6 +12,7 @@ configs/finished
 
 *.sh
 !experiments/reproduce.sh
+!experiments/sweeps.sh
 **/*.aux
 **/*.log
 **/*.nav

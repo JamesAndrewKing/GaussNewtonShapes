@@ -20,6 +20,12 @@ https://doi.org/10.48550/arXiv.2602.00099) for training **Implicit Neural Shapes
 │   ├── rockerarm.ipynb             # Rockerarm Implicit Neural Shape
 │   ├── bunny.ipynb                 # Stanford Bunny Implicit Neural Shape
 │   └── jeb.ipynb                   # Jet engine bracket GINN
+├── experiments/                    # Experiments of the paper
+│   ├── reproduce.sh                # All runs, tables and figures of the paper
+│   ├── sweeps.sh                   # Eikonal weight sweeps behind the default settings
+│   ├── run.py                      # One optimizer on one task
+│   ├── tasks/                      # Problem settings of each experiment
+│   └── tables.py, figures.py, ...  # Tables and figures from finished runs
 ├── training/                       # Core training functionality
 │   ├── residuals.py                # Loss Residuals
 │   ├── optimizers.py               # Custom Gauss-Newton optimizer
@@ -50,6 +56,14 @@ Run the example notebooks
 ```jupyter notebook notebooks/bunny.ipynb``` or
 ```jupyter notebook notebooks/jeb.ipynb```
 
+## Reproducing the paper
+
+All training runs, tables and figures of the paper are produced by one script, run from the repository root:
+
+```bash experiments/reproduce.sh```
+
+Runs that are already finished are skipped, so the script can be interrupted and restarted, and single sections can be run on their own, e.g. ```bash experiments/reproduce.sh main tables```. With ```DRY=1``` it only lists what is left to do. Each run is stored in `experiments/results/<task>/<experiment>/<run>/` together with its settings, the losses over time, the error metrics and the trained models. The tables are written to `experiments/results/tables.tex` and the figures to `paper_figures/`. The budgets are seconds of training time, so results depend on the GPU; ours were obtained on an NVIDIA RTX 5080 in float64. The eikonal weight sweeps behind the default settings are in `experiments/sweeps.sh`.
+
 
 
 ### Minimal surfaces
@@ -64,8 +78,8 @@ With [notebooks/catenoid.ipynb](notebooks/catenoid.ipynb) and [notebooks/enneper
 | <img src="docs/catenoid.png" width="300"> | <img src="docs/enneper.png" width="300"> |
 
 Here are some interactive plots of the resulting surfaces using different optimizers. The surface colors indicate the value of $|\kappa_H(x)|$ at that surface point $x$:
-- Catenoid: [Adam](https://JamesAndrewKing.github.io/PreconditionGINNs/k3d_plot_heatmap_catenoid_adam.html), [LBFGS](https://JamesAndrewKing.github.io/PreconditionGINNs/k3d_plot_heatmap_catenoid_lbfgs.html), [Gauss-Newton](https://JamesAndrewKing.github.io/PreconditionGINNs/k3d_plot_heatmap_catenoid_gn.html)
-- Enneper Surface: [Adam](https://JamesAndrewKing.github.io/PreconditionGINNs/k3d_plot_heatmap_enneper_adam.html), [Gauss-Newton](https://JamesAndrewKing.github.io/PreconditionGINNs/k3d_plot_heatmap_enneper_gn.html)
+- Catenoid: [Adam](https://JamesAndrewKing.github.io/GaussNewtonShapes/k3d_plot_heatmap_catenoid_adam.html), [LBFGS](https://JamesAndrewKing.github.io/GaussNewtonShapes/k3d_plot_heatmap_catenoid_lbfgs.html), [Gauss-Newton](https://JamesAndrewKing.github.io/GaussNewtonShapes/k3d_plot_heatmap_catenoid_gn.html)
+- Enneper Surface: [Adam](https://JamesAndrewKing.github.io/GaussNewtonShapes/k3d_plot_heatmap_enneper_adam.html), [LBFGS](https://JamesAndrewKing.github.io/GaussNewtonShapes/k3d_plot_heatmap_enneper_lbfgs.html), [Gauss-Newton](https://JamesAndrewKing.github.io/GaussNewtonShapes/k3d_plot_heatmap_enneper_gn.html)
 
 ### Developable surfaces
 
@@ -78,7 +92,7 @@ With [notebooks/cone.ipynb](notebooks/cone.ipynb) you can train an model to lear
 | <img src="docs/cone.png" width="300"> |
 
 Here are some interactive plots of the resulting surfaces using different optimizers. The surface colors indicate the value of $|\kappa_G(x)|$ at that surface point $x$:
-- [Adam](https://JamesAndrewKing.github.io/PreconditionGINNs/k3d_plot_cone_adam.html), [Gauss-Newton](https://JamesAndrewKing.github.io/PreconditionGINNs/k3d_plot_cone_gn.html)
+- [Adam](https://JamesAndrewKing.github.io/GaussNewtonShapes/k3d_plot_cone_adam.html), [LBFGS](https://JamesAndrewKing.github.io/GaussNewtonShapes/k3d_plot_cone_lbfgs.html), [Gauss-Newton](https://JamesAndrewKing.github.io/GaussNewtonShapes/k3d_plot_cone_gn.html)
 
 
 ### Implicit Neural Shapes
@@ -92,8 +106,8 @@ With [notebooks/rockerarm.ipynb](notebooks/rockerarm.ipynb) and [notebooks/bunny
 | <img src="docs/rockerarm.png" width="300"> | <img src="docs/bunny.png" width="300"> |
 
 Here are some interactive plots of the resulting surfaces using different optimizers:
-- Rockerarm: [Adam](https://JamesAndrewKing.github.io/PreconditionGINNs/k3d_plot_rockerarm_adam.html), [LBFGS](https://JamesAndrewKing.github.io/PreconditionGINNs/k3d_plot_rockerarm_lbfgs.html), [Gauss-Newton](https://JamesAndrewKing.github.io/PreconditionGINNs/k3d_plot_rockerarm_gn.html)
-- Stanford Bunny: [Adam](https://JamesAndrewKing.github.io/PreconditionGINNs/k3d_plot_bunny_adam.html), [LBFGS](https://JamesAndrewKing.github.io/PreconditionGINNs/k3d_plot_bunny_lbfgs.html), [Gauss-Newton](https://JamesAndrewKing.github.io/PreconditionGINNs/k3d_plot_bunny_gn.html)
+- Rockerarm: [Adam](https://JamesAndrewKing.github.io/GaussNewtonShapes/k3d_plot_rockerarm_adam.html), [LBFGS](https://JamesAndrewKing.github.io/GaussNewtonShapes/k3d_plot_rockerarm_lbfgs.html), [Gauss-Newton](https://JamesAndrewKing.github.io/GaussNewtonShapes/k3d_plot_rockerarm_gn.html)
+- Stanford Bunny: [Adam](https://JamesAndrewKing.github.io/GaussNewtonShapes/k3d_plot_bunny_adam.html), [LBFGS](https://JamesAndrewKing.github.io/GaussNewtonShapes/k3d_plot_bunny_lbfgs.html), [Gauss-Newton](https://JamesAndrewKing.github.io/GaussNewtonShapes/k3d_plot_bunny_gn.html)
 
 
 ### Jet Engine Bracket
@@ -107,4 +121,4 @@ With [notebooks/jeb.ipynb](notebooks/jeb.ipynb) you can train a model to design 
 | <img src="docs/jeb.png" width="300"> |
 
 Here are some interactive plots of the resulting surfaces using different optimizers. The surface colors indicate the value of the surface strain at that surface point $x$:
-- [Adam](https://JamesAndrewKing.github.io/PreconditionGINNs/k3d_plot_jeb_adam.html), [Gauss-Newton](https://JamesAndrewKing.github.io/PreconditionGINNs/k3d_plot_jeb_gn.html)
+- [Adam](https://JamesAndrewKing.github.io/GaussNewtonShapes/k3d_plot_jeb_adam.html), [LBFGS](https://JamesAndrewKing.github.io/GaussNewtonShapes/k3d_plot_jeb_lbfgs.html), [Gauss-Newton](https://JamesAndrewKing.github.io/GaussNewtonShapes/k3d_plot_jeb_gn.html)

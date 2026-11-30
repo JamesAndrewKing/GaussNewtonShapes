@@ -8,11 +8,11 @@ Writes to experiments/results/<task>/<exp>/<opt><tag><task args>_seed<seed>/:
     log.json     reported loss and unweighted loss terms at every iteration
     evals.json   error metrics every --eval-every seconds of training time, and at the end
     best.pt, final.pt  model state dicts
-    snapshots.pt  with --snapshots: the model at the given training times (for experiments.slices)
 
 Optimizers: gn, adam, lbfgs, lm (Levenberg-Marquardt), and the hybrids adam_lbfgs and adam_gn, which switch from Adam
 to the second optimizer after SWITCH_FRACTION of the budget (the usual Adam -> LBFGS recipe of PINNs).
 With --restart-period, Adam uses cosine annealing with warm restarts (first period in steps, then twice as long).
+With --cosine-decay, the learning rate decays from its initial value to 0 along a cosine over the training-time budget.
 
 The clock only runs during the optimizer steps (incl. surface resampling).
 Evaluation, logging and best-model tracking happen with the clock paused.
@@ -20,6 +20,7 @@ Evaluation, logging and best-model tracking happen with the clock paused.
 
 import argparse
 import json
+import math
 import os
 import subprocess
 import time
@@ -92,16 +93,11 @@ def make_optimizer(name, model, res_terms, gn_class=GaussNewton, **kwargs):
     raise ValueError(f"Unknown optimizer {name}")
 
 
-def train_step(optim, params, res_terms, update):
-    """
-    One optimizer step. Returns the unweighted losses at the parameters before the step.
-    update() resamples the moving points; for LBFGS it may instead be called in every closure evaluation.
-    """
+def train_step(optim, params, res_terms):
+    """One optimizer step. Returns the unweighted losses at the parameters before the step."""
     if isinstance(optim, torch.optim.LBFGS):
         losses = {}
         def closure():
-            if update:
-                update()
             optim.zero_grad()
             loss, unweighted_losses = compute_loss(params, res_terms, return_unweighted_losses=True)
             loss.backward()
@@ -117,7 +113,7 @@ def train_step(optim, params, res_terms, update):
 
 
 def run(task_name, opt_name, seed=0, budget=600, eval_every=5, task_args={}, opt_args={}, device="cuda", tag="",
-        resample_in_closure=False, exp="main", freeze_samples=False, task_attrs={}, restart_period=None, snapshots=()):
+        exp="main", task_attrs={}, restart_period=None, cosine_decay=False):
     torch.set_default_device(device)
     task = TASKS[task_name](**task_args)
     for k, v in task_attrs.items():  ## e.g. eikonal_weights={"lbfgs": 0.1}; dicts are merged into the task's
@@ -139,11 +135,11 @@ def run(task_name, opt_name, seed=0, budget=600, eval_every=5, task_args={}, opt
     optim = make_optimizer(first, model, res_terms, gn_class, **opt_kwargs)
     ## Adam with warm restarts: cosine annealing restarted after restart_period steps, then 2x, 4x, ... as long
     scheduler = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(optim, restart_period, T_mult=2) if restart_period else None
+    lr0 = [g["lr"] for g in optim.param_groups]  ## for cosine_decay
 
     config = dict(
         task=task_name, task_args=task_args, opt=opt_name, opt_args=opt_kwargs, seed=seed, budget=budget, eval_every=eval_every,
-        resample_in_closure=resample_in_closure, freeze_samples=freeze_samples, task_attrs=task_attrs,
-        restart_period=restart_period, snapshots=list(snapshots),
+        task_attrs=task_attrs, restart_period=restart_period, cosine_decay=cosine_decay,
         n_params=sum(p.numel() for p in model.parameters()),
         device=torch.cuda.get_device_name(0), torch=torch.__version__,
         commit=subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip(),
@@ -156,27 +152,23 @@ def run(task_name, opt_name, seed=0, budget=600, eval_every=5, task_args={}, opt
     best_loss = float('inf')
     best_state = {k: v.clone() for k, v in model.state_dict().items()}
     clock = Clock()
-    snapshot_times, snaps = sorted(snapshots), []
 
     for i in (pbar := trange(10**7, mininterval=10)):
         if clock.elapsed >= len(evals) * eval_every:
             evals.append({"time": clock.elapsed, "iter": i, **task.evaluate(model, res_lib)})
-        while snapshot_times and clock.elapsed >= snapshot_times[0]:  ## the model at the first step past each time
-            snaps.append({"time": clock.elapsed, "iter": i, "state": {k: v.clone() for k, v in model.state_dict().items()}})
-            snapshot_times.pop(0)
         if clock.elapsed >= budget:
             break
 
         clock.start()
-        update = lambda: task.update(res_terms, model, clock.elapsed, resample=not freeze_samples or i == 0)
-        if resample_in_closure:
-            unweighted_losses = train_step(optim, params, res_terms, update)
-        else:
-            update()
-            unweighted_losses = train_step(optim, params, res_terms, None)
+        task.update(res_terms, model, clock.elapsed)
+        unweighted_losses = train_step(optim, params, res_terms)
         if scheduler:
             scheduler.step()
         clock.stop()
+        if cosine_decay:  ## learning rate for the next step, from the training time so far
+            factor = 0.5 * (1 + math.cos(math.pi * min(clock.elapsed / budget, 1.0)))
+            for g, lr in zip(optim.param_groups, lr0):
+                g["lr"] = lr * factor
 
         if hasattr(task, "reported_loss"):
             loss = task.reported_loss(unweighted_losses, res_terms)
@@ -196,8 +188,6 @@ def run(task_name, opt_name, seed=0, budget=600, eval_every=5, task_args={}, opt
 
     torch.save(model.state_dict(), os.path.join(out_dir, "final.pt"))
     torch.save(best_state, os.path.join(out_dir, "best.pt"))
-    if snaps:
-        torch.save(snaps, os.path.join(out_dir, "snapshots.pt"))
     final = {"iters": i, "time": clock.elapsed, "loss": log["loss"][-1], **task.evaluate(model, res_lib, final=True)}
     model.load_state_dict(best_state)
     best = {"loss": best_loss, **task.evaluate(model, res_lib, final=True)}
@@ -219,13 +209,13 @@ if __name__ == "__main__":
     parser.add_argument("--opt-args", nargs="*", default=[], help="e.g. lr=1e-2")
     parser.add_argument("--exp", default="main", help="experiment group, i.e. subdirectory of results/<task>")
     parser.add_argument("--tag", default="", help="suffix for the run directory, e.g. for sweeps")
-    parser.add_argument("--resample-in-closure", action="store_true", help="LBFGS: resample in every closure evaluation")
-    parser.add_argument("--freeze-samples", action="store_true", help="sample the moving points once and keep them fixed")
     parser.add_argument("--task-attrs", nargs="*", default=[], help='override task attributes, e.g. eikonal_weights={"lbfgs":0.1}')
     parser.add_argument("--restart-period", type=int, help="Adam: cosine annealing with warm restarts, first period in steps")
-    parser.add_argument("--snapshots", nargs="*", type=float, default=[], help="training times in s at which to store the model")
+    parser.add_argument("--cosine-decay", action="store_true", help="Adam: learning rate decays to 0 along a cosine over the budget")
     parser.add_argument("--device", default="cuda")
     args = parser.parse_args()
+    if args.cosine_decay and args.opt != "adam":
+        parser.error("--cosine-decay is only for --opt adam")
     run(args.task, args.opt, args.seed, args.budget, args.eval_every,
-        parse_kv(args.task_args), parse_kv(args.opt_args), args.device, args.tag, args.resample_in_closure, args.exp,
-        args.freeze_samples, parse_kv(args.task_attrs), args.restart_period, args.snapshots)
+        parse_kv(args.task_args), parse_kv(args.opt_args), args.device, args.tag, args.exp,
+        parse_kv(args.task_attrs), args.restart_period, args.cosine_decay)

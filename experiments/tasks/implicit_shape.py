@@ -97,7 +97,7 @@ class ImplicitShapeTask:
             "normal":  ResidualTerm(res_lib._normal,  1.0,                       self.pts, self.normals),
         }
 
-    def update(self, res_terms, model, t, resample=True):
+    def update(self, res_terms, model, t):
         pass  ## no moving points
 
     @torch.no_grad()
@@ -169,7 +169,6 @@ class ImplicitShapeTask:
 class RockerArm(ImplicitShapeTask):
     mesh_file = "rocker-arm.off"
     n_eikonal = 7000
-    paper_data = "notebooks/Data Rocker Arm/{}_over_time_rockerarm_{}.pth"
     heatmap = dict(elevation=25, azimuth=0, gap=0.05, rotate=[("y", 90), ("x", -90), ("y", 225)])  ## Figure 4a
 
 
@@ -177,5 +176,4 @@ class Bunny(ImplicitShapeTask):
     mesh_file = "bun_zipper.ply"
     n_eikonal = 10000
     gn_class = GaussNewton
-    paper_data = "notebooks/Data Bunny/{}_over_time_bunny_{}.pth"
     heatmap = dict(elevation=10, azimuth=0, gap=0.05, rotate=[("x", 90)])  ## Figure 5a: the mesh has y up

@@ -8,7 +8,6 @@ import torch
 from models.model_architecture import GeneralNet
 from training.residuals import ResidualTerm
 from util.surface_sampling import sample_model_surface_binsearch, sample_model_surface_newton
-from util.error_metrics import chamfer_div
 from experiments.metrics import project_to_model, chamfer, curvature_stats, rms, maximum
 
 
@@ -59,12 +58,10 @@ class CurvatureTask:
             self.curvature:  ResidualTerm(getattr(res_lib, "_" + self.curvature), 1.0, self.pts_boundary, ),
         }
 
-    def update(self, res_terms, model, t, resample=True):
+    def update(self, res_terms, model, t):
         """Called before every optimizer step (t: training time in s): loss weight schedule and surface resampling."""
         if t >= self.eikonal_off_time:
             res_terms["eikonal"].weight = 0.0
-        if not resample:
-            return
         pts_surface = sample_model_surface_binsearch(model, self.pts_boundary, self.sample_bounds)
         if self.refine_surface:
             pts_surface = sample_model_surface_newton(model, self.res_lib, pts_surface)
@@ -92,7 +89,6 @@ class CurvatureTask:
         metrics = {
             **chamfer(d_t2m, d_m2t),
             "t2m_converged": ok_true.double().mean().item(),
-            "cd1_paper": chamfer_div(model, res_lib, self.pts_surface_true.clone()),
             "interface_rms": rms(d_bd),
             "interface_max": maximum(d_bd),
             **curvature_stats(residual, params, pts_region, "curv"),

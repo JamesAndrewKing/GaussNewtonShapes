@@ -31,7 +31,7 @@ from training.optimizers import GaussNewton, LevenbergMarquardt
 from experiments.tasks import TASKS
 
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), "results")
-BASE_OPT = {"lm": "gn", "adam_lbfgs": "adam", "adam_gn": "adam"}  ## whose task settings (eikonal weight) these use
+BASE_OPT = {"adam_lbfgs": "adam", "adam_gn": "adam"}  ## hybrids start with the first optimizer's eikonal weight and switch to the second one's with the optimizer
 SWITCH_FRACTION = 0.25  ## hybrids: fraction of the budget spent with Adam
 
 
@@ -135,7 +135,7 @@ def run(task_name, opt_name, seed=0, budget=600, eval_every=5, task_args={}, opt
     optim = make_optimizer(first, model, res_terms, gn_class, **opt_kwargs)
     ## Adam with warm restarts: cosine annealing restarted after restart_period steps, then 2x, 4x, ... as long
     scheduler = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(optim, restart_period, T_mult=2) if restart_period else None
-    lr0 = [g["lr"] for g in optim.param_groups]  ## for cosine_decay
+    lr0 = [g["lr"] for g in optim.param_groups] if cosine_decay else None  ## Adam only (checked in main)
 
     config = dict(
         task=task_name, task_args=task_args, opt=opt_name, opt_args=opt_kwargs, seed=seed, budget=budget, eval_every=eval_every,
@@ -182,6 +182,8 @@ def run(task_name, opt_name, seed=0, budget=600, eval_every=5, task_args={}, opt
             best_loss = loss
             best_state = {k: v.clone() for k, v in model.state_dict().items()}
         if second and log["switch_time"] is None and clock.elapsed >= SWITCH_FRACTION * budget:
+            if "eikonal" in res_terms and hasattr(task, "eikonal_weights"):  ## from here on the second optimizer's weight
+                res_terms["eikonal"].weight = task.eikonal_weights[BASE_OPT.get(second, second)]
             optim = make_optimizer(second, model, res_terms, gn_class, **task.opt_defaults[second])
             log["switch_time"] = clock.elapsed
         pbar.set_description(f"t: {clock.elapsed:.0f}s loss: {loss:.2e}")

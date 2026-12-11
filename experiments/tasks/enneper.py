@@ -17,7 +17,7 @@ def enneper(u, v):
 
 
 class Enneper(CurvatureTask):
-    eikonal_weights = {"gn": 1e-3, "adam": 1e-1, "lbfgs": 1e-1}
+    eikonal_weights = {"gn": 1e-3, "adam": 1e-1, "lbfgs": 1e-1, "lm": 1e-2}
     mesh_bbox = ((-0.85, -0.85, -0.85), (0.85, 0.85, 0.85))  ## for the heatmap
     heatmap = dict(color_range=(0, 0.002), elevation=15, azimuth=35, gap=0.1)  ## Figure 2a
 

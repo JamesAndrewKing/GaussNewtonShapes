@@ -13,8 +13,8 @@ from experiments.metrics import project_to_model, chamfer, curvature_stats, rms,
 
 class CurvatureTask:
     curvature = "mean_curvature"  ## residual in training.residuals.ResidualLibrary, without the leading "_"
-    ## Per optimizer: GN and Adam as for the paper figures; LBFGS chosen by an eikonal sweep (lower weights let it collapse f -> 0)
-    eikonal_weights = {"gn": 1e-3, "adam": 1e-3, "lbfgs": 1e-3}
+    ## Per optimizer, chosen by an eikonal weight sweep (experiments/sweeps.sh; lower weights let LBFGS collapse f -> 0)
+    eikonal_weights = {"gn": 1e-3, "adam": 1e-3, "lbfgs": 1e-3, "lm": 1e-1}
     eikonal_off_time = 50.0       ## seconds of training time after which the eikonal weight is 0, the same for all optimizers
     eikonal_with_boundary = True  ## also enforce the eikonal equation on the boundary points
     refine_surface = False        ## Newton-refine the binary-search surface samples during training

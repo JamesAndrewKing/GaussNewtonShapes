@@ -9,25 +9,21 @@
 ##
 ## Adam, GN and LM on the minimal and developable surfaces at the main budget (1200 s); LBFGS there at 300 s with the
 ## strong-Wolfe line search; all four optimizers on the INS at the main budget (600 s). The JEB was not swept (weight 1).
-## LM uses the eikonal weight of GN (BASE_OPT in run.py), so its runs override the GN entry.
 
 cd "$(dirname "$0")/.."
 R=experiments/results
 
 go() {  ## task opt weight budget exp tag
-  local t=$1 o=$2 w=$3 b=$4 e=$5 name=$2$6$3_seed0 k=$(key $2)
+  local t=$1 o=$2 w=$3 b=$4 e=$5 name=$2$6$3_seed0
   if [ -f $R/$t/$e/$name/evals.json ]; then echo "skip $t/$e/$name"; return; fi
   if [ -n "$DRY" ]; then echo "to run: $t/$e/$name"; return; fi
   mkdir -p $R/$t/$e
   echo "$(date +%H:%M) $t/$e/$name"
   python -m experiments.run --task $t --opt $o --seed 0 --budget $b --exp $e --tag $6$w \
-    --task-attrs "eikonal_weights={\"$k\":$w}" > $R/$t/$e/$name.log 2>&1 || echo "FAILED $t/$e/$name"
-}
-key() {  ## the optimizer whose eikonal weight is used
-  case $1 in lm) echo gn ;; *) echo $1 ;; esac
+    --task-attrs "eikonal_weights={\"$o\":$w}" > $R/$t/$e/$name.log 2>&1 || echo "FAILED $t/$e/$name"
 }
 chosen() {  ## the task's default eikonal weight of the optimizer
-  python -c "from experiments.tasks import TASKS; print(TASKS['$1'].eikonal_weights['$(key $2)'])" | tr -d '\r'
+  python -c "from experiments.tasks import TASKS; print(TASKS['$1'].eikonal_weights['$2'])" | tr -d '\r'
 }
 
 for t in catenoid enneper cone rockerarm bunny; do

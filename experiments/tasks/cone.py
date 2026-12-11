@@ -11,7 +11,7 @@ from experiments.tasks.curvature_task import CurvatureTask
 
 class Cone(CurvatureTask):
     curvature = "gauss_curvature"
-    eikonal_weights = {"gn": 1e-3, "adam": 1e-1, "lbfgs": 1e-2}
+    eikonal_weights = {"gn": 1e-3, "adam": 1e-1, "lbfgs": 1e-2, "lm": 1e-4}
     eikonal_with_boundary = False
     refine_surface = True
     opt_defaults = {**CurvatureTask.opt_defaults, "adam": dict(lr=1e-4)}

@@ -38,6 +38,8 @@ def sci(x):
     """1.3e-06 -> $1.3\\cdot10^{-6}$"""
     if isinstance(x, str):
         return x
+    if not np.isfinite(x):  ## no surface found
+        return "n/a"
     m, e = f"{x:.1e}".split("e")
     return f"${m}\\cdot10^{{{int(e)}}}$"
 

@@ -1,4 +1,4 @@
-# Gauss-Newton Natural Gradient Descent for Shape Learning
+# Gauss-Newton Natural Gradient Descent for Implicit Shape Learning
 
 This repository implements [Gauss-Newton Natural Gradient Descent](
 https://doi.org/10.48550/arXiv.2602.00099) for training **Implicit Neural Shapes** using geometric constraints. The method extends the [GINN framework](https://arturs-berzins.github.io/GINN/) and is evaluated across multiple key geometry-informed learning tasks: learning minimal surfaces (Plateau's Problem), learning developable surfaces, training implicit neural surfaces (INSs) using ground truth surface data and normals, and training a geometry-informed neural network (GINN) to learn the shape of a jet engine bracket.
@@ -14,8 +14,8 @@ https://doi.org/10.48550/arXiv.2602.00099) for training **Implicit Neural Shapes
 ```
 /
 ├── notebooks                       # Jupyter notebooks for experiments 
-│   ├── catenoid.ipynb              # Plateu's Problem for Catenoid
-│   └── enneper.ipynb               # Plateau's Problem for Enneper Surface
+│   ├── catenoid.ipynb              # Plateau's Problem for Catenoid
+│   ├── enneper.ipynb               # Plateau's Problem for Enneper Surface
 │   ├── cone.ipynb                  # Cone as Developable Surface
 │   ├── rockerarm.ipynb             # Rockerarm Implicit Neural Shape
 │   ├── bunny.ipynb                 # Stanford Bunny Implicit Neural Shape
@@ -38,7 +38,8 @@ https://doi.org/10.48550/arXiv.2602.00099) for training **Implicit Neural Shapes
 ├── util/                           # Utilities used throughout the project
 │   ├── surface_sampling.py         # Surface sampling methods
 │   └── error_metrics.py            # Evaluation metrics
-
+├── paper_figures/                  # Figures of the paper
+└── docs/                           # Interactive plots linked below (GitHub Pages)
 ```
 
 ## Get started
@@ -71,7 +72,7 @@ Runs that are already finished are skipped, so the script can be interrupted and
 Plateau’s problem is to find the surface $S$ with the minimal area given a prescribed boundary $\Gamma$.
 A minimal surface is known to have zero mean-curvature $\kappa_H$ everywhere.
 
-With [notebooks/catenoid.ipynb](notebooks/catenoid.ipynb) and [notebooks/enneper.ipynb](notebooks/enneper.ipynb) you can train an model to learn the Catenoid and the Enneper minimal surfaces via a level set representations.
+With [notebooks/catenoid.ipynb](notebooks/catenoid.ipynb) and [notebooks/enneper.ipynb](notebooks/enneper.ipynb) you can train a model to learn the Catenoid and the Enneper minimal surfaces via level set representations.
 
 | Catenoid (grey), $\Gamma$ (green):       | Enneper Surface (grey), $\Gamma$ (green): |
 |------------------------------------------|------------------------------------------|
@@ -85,7 +86,7 @@ Here are some interactive plots of the resulting surfaces using different optimi
 
 A Developable surface $S$ given a prescribed boundary $\Gamma$ has zero Gaussian-curvature $\kappa_G$ everywhere.
 
-With [notebooks/cone.ipynb](notebooks/cone.ipynb) you can train an model to learn the Cone via a level set representation.
+With [notebooks/cone.ipynb](notebooks/cone.ipynb) you can train a model to learn the Cone via a level set representation.
 
 | Cone (grey), $\Gamma$ (green):       |
 |------------------------------------------|
@@ -99,7 +100,7 @@ Here are some interactive plots of the resulting surfaces using different optimi
 
 Given ground truth surface points and normals of a surface $S$, we can recover a continuous representation of $S$ via the level set of our model.
 
-With [notebooks/rockerarm.ipynb](notebooks/rockerarm.ipynb) and [notebooks/bunny.ipynb](notebooks/bunny.ipynb) you can train an model to learn the Rockerarm and the Stanford Bunny - two popular benchmark problems - via a level set representations.
+With [notebooks/rockerarm.ipynb](notebooks/rockerarm.ipynb) and [notebooks/bunny.ipynb](notebooks/bunny.ipynb) you can train a model to learn the Rockerarm and the Stanford Bunny - two popular benchmark problems - via level set representations.
 
 | Rockerarm (grey) | Stanford Bunny (grey) |
 |------------------------------------------|------------------------------------------|
